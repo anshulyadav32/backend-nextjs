@@ -13,15 +13,21 @@ RUN npm run build
 FROM node:20-alpine AS runtime
 
 WORKDIR /app
-COPY --from=builder /app/node_modules ./node_modules
-COPY --from=builder /app/.next ./.next
-# Skip the public folder if it doesn't exist
-# COPY --from=builder /app/public ./public
+
+# Copy necessary files for the app to run
 COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/.next ./.next
+COPY --from=builder /app/public ./public
 COPY --from=builder /app/prisma ./prisma
+COPY --from=builder /app/node_modules ./node_modules
+
+# Create .env file for production if needed
+RUN echo "DATABASE_URL=\"file:./prisma/dev.db\"" > .env
 
 EXPOSE 3001
 
 ENV PORT=3001
+ENV NODE_ENV=production
 
-CMD ["npm", "start"]
+# Run the Next.js server
+CMD ["npm", "run", "start"]

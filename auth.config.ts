@@ -7,6 +7,8 @@ import bcrypt from 'bcrypt'
 import { prisma } from '@/lib/prisma'
 
 export default {
+  // Configure trusted domains
+  trustHost: true,
   providers: [
     // Google OAuth Provider
     Google({

@@ -1,10 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
-import AuthProvider from "./components/auth-provider";
 
 export const metadata: Metadata = {
-  title: "Next.js Auth App",
-  description: "Authentication with NextAuth.js v5",
+  title: "Next.js Backend API",
+  description: "Backend API built with Next.js",
 };
 
 export default function RootLayout({
@@ -14,9 +13,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="antialiased">
-        <AuthProvider>{children}</AuthProvider>
-      </body>
+      <body>{children}</body>
     </html>
   );
 }
