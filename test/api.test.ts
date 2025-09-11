@@ -1,4 +1,4 @@
-import fetch from 'node-fetch';
+import fetch from 'cross-fetch';
 
 describe('API Endpoints', () => {
   it('should return 200 for /api/health', async () => {
