@@ -1,0 +1,82 @@
+{
+  "users": {
+    "total": 2,
+    "byRole": {
+      "admin": 2
+    },
+    "byEmailVerification": {
+      "verified": 2,
+      "unverified": 0
+    },
+    "withPasswords": 2,
+    "withImages": 0,
+    "data": [
+      {
+        "id": "cmfevm00q0000vxnswg2p2y2j",
+        "email": "admin@test.com",
+        "name": "System Admin",
+        "role": "admin",
+        "createdAt": "2025-09-11T03:56:06.170Z",
+        "updatedAt": "2025-09-11T03:56:06.170Z",
+        "emailVerified": "Yes",
+        "hasPassword": "Yes",
+        "hasImage": "No",
+        "accountCount": 0,
+        "sessionCount": 0,
+        "providers": "None"
+      },
+      {
+        "id": "cmfevzmmx0000vxck6cwnf8bo",
+        "email": "test@example.com",
+        "name": "Test User",
+        "role": "admin",
+        "createdAt": "2025-09-11T04:06:42.010Z",
+        "updatedAt": "2025-09-11T04:06:42.010Z",
+        "emailVerified": "Yes",
+        "hasPassword": "Yes",
+        "hasImage": "No",
+        "accountCount": 0,
+        "sessionCount": 0,
+        "providers": "None"
+      }
+    ]
+  },
+  "accounts": {
+    "total": 0,
+    "byProvider": {},
+    "byType": {},
+    "data": []
+  },
+  "sessions": {
+    "total": 0,
+    "active": 0,
+    "expired": 0,
+    "data": []
+  },
+  "tokens": {
+    "verification": {
+      "total": 0,
+      "active": 0,
+      "expired": 0
+    },
+    "passwordReset": {
+      "total": 0,
+      "active": 0,
+      "expired": 0
+    }
+  },
+  "statistics": {
+    "timestamp": "2025-09-11T04:11:28.447Z",
+    "tables": {
+      "users": 2,
+      "accounts": 0,
+      "sessions": 0,
+      "verificationTokens": 0,
+      "passwordResetTokens": 0
+    },
+    "recentActivity": {
+      "newUsers": 2,
+      "totalSessions": 0
+    }
+  }
+}
