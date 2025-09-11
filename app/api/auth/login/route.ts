@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { signIn } from '@/auth';
-import { DEFAULT_LOGIN_REDIRECT } from '@/routes';
+import { DEFAULT_LOGIN_REDIRECT } from '@/lib/routes';
 
 export async function POST(request: Request) {
   try {
