@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { OAuth2Client } from 'google-auth-library';
-import { db } from '../db';
+import { prisma as db } from '../db';
 import { advancedAuth } from './advanced';
 
 export interface GoogleUserInfo {

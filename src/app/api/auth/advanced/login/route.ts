@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { advancedAuth } from '../../../../lib/auth/advanced';
-import { googleAuth } from '../../../../lib/auth/google';
-import { analyticsMiddleware } from '../../../../gateway/middleware/analytics';
-import { db } from '../../../../lib/db';
+import { advancedAuth } from '@/lib/auth/advanced';
+import { googleAuth } from '@/lib/auth/google';
+import { analyticsMiddleware } from '@/gateway/middleware/analytics';
+import { prisma as db } from '@/lib/db';
 
 export async function POST(request: NextRequest) {
   const startTime = Date.now();

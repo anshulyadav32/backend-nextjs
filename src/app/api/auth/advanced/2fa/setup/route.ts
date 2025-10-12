@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { advancedAuth } from '../../../../../lib/auth/advanced';
-import { analyticsMiddleware } from '../../../../../gateway/middleware/analytics';
+import { advancedAuth } from '@/lib/auth/advanced';
+import { analyticsMiddleware } from '@/gateway/middleware/analytics';
 
 export async function POST(request: NextRequest) {
   try {

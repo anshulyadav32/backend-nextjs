@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
 import { authenticator } from 'otplib';
 import QRCode from 'qrcode';
-import { db } from '../db';
+import { prisma as db } from '../db';
 import { cache } from '../cache';
 
 export interface User {
