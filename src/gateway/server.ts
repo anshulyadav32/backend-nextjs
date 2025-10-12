@@ -124,26 +124,6 @@ export class APIGateway {
   private async routeRequest(request: NextRequest): Promise<NextResponse> {
     const { pathname } = new URL(request.url);
 
-    // Health check endpoint
-    if (pathname === '/api/health' || pathname === '/health') {
-      return healthRouteHandler(request);
-    }
-
-    // Authentication routes
-    if (pathname.startsWith('/api/auth/')) {
-      return authRouteHandler(request);
-    }
-
-    // Account routes
-    if (pathname.startsWith('/api/account/')) {
-      return accountRouteHandler(request);
-    }
-
-    // Email routes
-    if (pathname.startsWith('/api/email/')) {
-      return emailRouteHandler(request);
-    }
-
     // Gateway info endpoint
     if (pathname === '/api/gateway/info') {
       return this.getGatewayInfo();
@@ -154,15 +134,22 @@ export class APIGateway {
       return this.getGatewayStats();
     }
 
-    // 404 for unknown routes
+    // For all other routes, return a message indicating they should use direct API routes
     return new NextResponse(
       JSON.stringify({
-        error: 'Not Found',
-        message: 'The requested resource was not found',
+        message: 'API Gateway is running',
+        note: 'Use direct API routes instead of gateway routes',
+        availableRoutes: [
+          '/api/health',
+          '/api/auth/*',
+          '/api/account/*',
+          '/api/gateway/info',
+          '/api/gateway/stats'
+        ],
         path: pathname
       }),
       {
-        status: 404,
+        status: 200,
         headers: { 'Content-Type': 'application/json' }
       }
     );
