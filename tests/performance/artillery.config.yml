@@ -1,0 +1,47 @@
+config:
+  target: 'http://localhost:3000'
+  phases:
+    - duration: 60
+      arrivalRate: 10
+  http:
+    timeout: 10
+  plugins:
+    metrics-by-endpoint: {}
+
+scenarios:
+  - name: "Homepage Load Test"
+    weight: 40
+    flow:
+      - get:
+          url: "/"
+      - think: 1
+
+  - name: "API Health Check"
+    weight: 30
+    flow:
+      - get:
+          url: "/api/health"
+      - think: 0.5
+
+  - name: "Product Browse"
+    weight: 20
+    flow:
+      - get:
+          url: "/products"
+      - think: 2
+      - get:
+          url: "/api/products"
+      - think: 1
+
+  - name: "User Authentication"
+    weight: 10
+    flow:
+      - get:
+          url: "/login"
+      - think: 1
+      - post:
+          url: "/api/auth/login"
+          json:
+            email: "test@example.com"
+            password: "password123"
+      - think: 2

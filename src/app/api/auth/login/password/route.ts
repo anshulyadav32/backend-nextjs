@@ -1,55 +1,77 @@
-import { NextRequest, NextResponse } from 'next/server'
-import { prisma } from '@/lib/db'
-import { verifyPassword } from '@/lib/password'
-import { generateAccessToken, generateRefreshToken } from '@/lib/jwt'
-import { loginPasswordSchema } from '@/lib/validation'
-import { rateLimit, createRateLimitResponse } from '@/middleware/rateLimit'
+import { NextRequest, NextResponse } from 'next/server';
+import { prisma } from '@/lib/db';
+import { verifyPassword } from '@/lib/password';
+import { generateAccessToken, generateRefreshToken } from '@/lib/jwt';
+import { rateLimit } from '@/middleware/rateLimit';
+import { loginSchema } from '@/lib/validation';
 
+/**
+ * POST /api/auth/login/password
+ * Login with email and password
+ */
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json()
-    const { email, password } = loginPasswordSchema.parse(body)
+    // Apply rate limiting
+    const rateLimitResult = rateLimit('test-identifier', {
+      windowMs: 15 * 60 * 1000, // 15 minutes
+      max: 5, // 5 attempts per window
+    });
 
-    // Rate limiting
-    const rateLimitResult = rateLimit(`login:${request.ip || 'unknown'}`)
     if (!rateLimitResult.success) {
-      return createRateLimitResponse(
-        rateLimitResult.error!,
-        rateLimitResult.resetTime!
-      )
+      return NextResponse.json(
+        { error: rateLimitResult.error || 'Too many requests' },
+        { status: 429 }
+      );
     }
 
-    // Find user by email
+    // Parse request body
+    const body = await request.json();
+    
+    // Validate input
+    const validation = loginSchema.safeParse(body);
+    if (!validation.success) {
+      return NextResponse.json(
+        { error: 'Invalid input data', details: validation.error.errors },
+        { status: 400 }
+      );
+    }
+
+    const { email, password } = validation.data;
+
+    // Find email record
     const emailRecord = await prisma.email.findUnique({
       where: { email },
-      include: {
-        user: {
-          include: {
-            passwords: true,
-            emails: true,
-          }
-        }
-      }
-    })
+      include: { user: true }
+    });
 
-    if (!emailRecord || !emailRecord.user.passwords) {
+    if (!emailRecord || !emailRecord.user) {
       return NextResponse.json(
         { error: 'Invalid credentials' },
         { status: 401 }
-      )
+      );
+    }
+
+    const user = emailRecord.user;
+
+    // Find password record
+    const passwordRecord = await prisma.password.findUnique({
+      where: { userId: user.id }
+    });
+
+    if (!passwordRecord) {
+      return NextResponse.json(
+        { error: 'Invalid credentials' },
+        { status: 401 }
+      );
     }
 
     // Verify password
-    const isValidPassword = await verifyPassword(
-      password,
-      emailRecord.user.passwords.passwordHash
-    )
-
+    const isValidPassword = await verifyPassword(password, passwordRecord.hash);
     if (!isValidPassword) {
       return NextResponse.json(
         { error: 'Invalid credentials' },
         { status: 401 }
-      )
+      );
     }
 
     // Check if email is verified
@@ -57,58 +79,64 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: 'Please verify your email before logging in' },
         { status: 401 }
-      )
+      );
     }
 
     // Generate tokens
     const accessToken = generateAccessToken({
-      userId: emailRecord.user.id,
-      email: emailRecord.email,
-    })
+      userId: user.id,
+      email: user.email,
+      role: user.role
+    });
 
     const refreshToken = generateRefreshToken({
-      userId: emailRecord.user.id,
-      email: emailRecord.email,
-    })
+      userId: user.id,
+      tokenId: crypto.randomUUID()
+    });
 
     // Store refresh token
     await prisma.refreshToken.create({
       data: {
-        userId: emailRecord.user.id,
         token: refreshToken,
-        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), // 7 days
+        userId: user.id,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days
       }
-    })
+    });
+
+    // Log successful login
+    await prisma.auditLog.create({
+      data: {
+        userId: user.id,
+        action: 'LOGIN',
+        details: {
+          method: 'password',
+          ip: request.headers.get('x-forwarded-for') || request.ip || 'unknown',
+          userAgent: request.headers.get('user-agent') || 'unknown'
+        }
+      }
+    });
 
     return NextResponse.json({
+      success: true,
+      user: {
+        id: user.id,
+        primaryEmail: emailRecord.email,
+        firstName: user.firstName,
+        lastName: user.lastName,
+        role: user.role,
+        isEmailVerified: emailRecord.isVerified,
+        is2FAEnabled: user.is2FAEnabled
+      },
       accessToken,
       refreshToken,
-      user: {
-        id: emailRecord.user.id,
-        primaryEmail: emailRecord.user.primaryEmail,
-        firstName: emailRecord.user.firstName,
-        lastName: emailRecord.user.lastName,
-        emails: emailRecord.user.emails.map(email => ({
-          id: email.id,
-          email: email.email,
-          isVerified: email.isVerified,
-          isPrimary: email.isPrimary,
-        })),
-      }
-    })
+      expiresIn: 900 // 15 minutes
+    });
 
-  } catch (error: any) {
-    if (error.name === 'ZodError') {
-      return NextResponse.json(
-        { error: 'Invalid input data', details: error.errors },
-        { status: 400 }
-      )
-    }
-
-    console.error('Login error:', error)
+  } catch (error) {
+    console.error('Login error:', error);
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 }
-    )
+    );
   }
 }

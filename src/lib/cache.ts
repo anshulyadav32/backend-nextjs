@@ -1,140 +1,101 @@
-import { redis } from './redis';
+import { createClient, RedisClientType } from 'redis';
 
-export class CacheService {
-  private static instance: CacheService;
-  private redis = redis;
+let redis: RedisClientType | null = null;
 
-  static getInstance(): CacheService {
-    if (!CacheService.instance) {
-      CacheService.instance = new CacheService();
-    }
-    return CacheService.instance;
-  }
-
-  // Session management
-  async setSession(sessionId: string, data: any, ttl: number = 3600): Promise<void> {
-    await this.redis.setex(`session:${sessionId}`, ttl, JSON.stringify(data));
-  }
-
-  async getSession(sessionId: string): Promise<any | null> {
-    const data = await this.redis.get(`session:${sessionId}`);
-    return data ? JSON.parse(data) : null;
-  }
-
-  async deleteSession(sessionId: string): Promise<void> {
-    await this.redis.del(`session:${sessionId}`);
-  }
-
-  // Rate limiting
-  async checkRateLimit(key: string, limit: number, window: number): Promise<{ allowed: boolean; remaining: number; resetTime: number }> {
-    const now = Date.now();
-    const windowStart = now - window;
+/**
+ * Get Redis client instance
+ */
+export async function getRedisClient(): Promise<RedisClientType> {
+  if (!redis) {
+    redis = createClient({
+      url: process.env.REDIS_URL || 'redis://localhost:6379'
+    });
     
-    // Remove expired entries
-    await this.redis.zremrangebyscore(`rate_limit:${key}`, 0, windowStart);
+    redis.on('error', (err) => {
+      console.error('Redis Client Error:', err);
+    });
     
-    // Count current requests
-    const currentCount = await this.redis.zcard(`rate_limit:${key}`);
-    
-    if (currentCount >= limit) {
-      const oldestRequest = await this.redis.zrange(`rate_limit:${key}`, 0, 0, 'WITHSCORES');
-      const resetTime = oldestRequest.length > 0 ? parseInt(oldestRequest[1]) + window : now + window;
-      
-      return {
-        allowed: false,
-        remaining: 0,
-        resetTime
-      };
-    }
-    
-    // Add current request
-    await this.redis.zadd(`rate_limit:${key}`, now, `${now}-${Math.random()}`);
-    await this.redis.expire(`rate_limit:${key}`, Math.ceil(window / 1000));
-    
-    return {
-      allowed: true,
-      remaining: limit - currentCount - 1,
-      resetTime: now + window
-    };
+    await redis.connect();
   }
-
-  // Token blacklist
-  async blacklistToken(tokenId: string, ttl: number = 86400): Promise<void> {
-    await this.redis.setex(`blacklist:${tokenId}`, ttl, '1');
-  }
-
-  async isTokenBlacklisted(tokenId: string): Promise<boolean> {
-    const result = await this.redis.get(`blacklist:${tokenId}`);
-    return result !== null;
-  }
-
-  // User data caching
-  async cacheUser(userId: string, userData: any, ttl: number = 1800): Promise<void> {
-    await this.redis.setex(`user:${userId}`, ttl, JSON.stringify(userData));
-  }
-
-  async getCachedUser(userId: string): Promise<any | null> {
-    const data = await this.redis.get(`user:${userId}`);
-    return data ? JSON.parse(data) : null;
-  }
-
-  async invalidateUser(userId: string): Promise<void> {
-    await this.redis.del(`user:${userId}`);
-  }
-
-  // Email verification tokens
-  async setEmailToken(email: string, token: string, ttl: number = 3600): Promise<void> {
-    await this.redis.setex(`email_token:${email}`, ttl, token);
-  }
-
-  async getEmailToken(email: string): Promise<string | null> {
-    return await this.redis.get(`email_token:${email}`);
-  }
-
-  async deleteEmailToken(email: string): Promise<void> {
-    await this.redis.del(`email_token:${email}`);
-  }
-
-  // Password reset tokens
-  async setPasswordResetToken(email: string, token: string, ttl: number = 1800): Promise<void> {
-    await this.redis.setex(`password_reset:${email}`, ttl, token);
-  }
-
-  async getPasswordResetToken(email: string): Promise<string | null> {
-    return await this.redis.get(`password_reset:${email}`);
-  }
-
-  async deletePasswordResetToken(email: string): Promise<void> {
-    await this.redis.del(`password_reset:${email}`);
-  }
-
-  // Generic cache operations
-  async set(key: string, value: any, ttl?: number): Promise<void> {
-    if (ttl) {
-      await this.redis.setex(key, ttl, JSON.stringify(value));
-    } else {
-      await this.redis.set(key, JSON.stringify(value));
-    }
-  }
-
-  async get(key: string): Promise<any | null> {
-    const data = await this.redis.get(key);
-    return data ? JSON.parse(data) : null;
-  }
-
-  async delete(key: string): Promise<void> {
-    await this.redis.del(key);
-  }
-
-  async exists(key: string): Promise<boolean> {
-    const result = await this.redis.exists(key);
-    return result === 1;
-  }
-
-  // Clear all cache
-  async clearAll(): Promise<void> {
-    await this.redis.flushdb();
-  }
+  
+  return redis;
 }
 
-export const cache = CacheService.getInstance();
+/**
+ * Cache operations
+ */
+export const cache = {
+  /**
+   * Get value from cache
+   */
+  async get(key: string): Promise<string | null> {
+    try {
+      const client = await getRedisClient();
+      return await client.get(key);
+    } catch (error) {
+      console.error('Cache get error:', error);
+      return null;
+    }
+  },
+
+  /**
+   * Set value in cache
+   */
+  async set(key: string, value: string, ttl?: number): Promise<boolean> {
+    try {
+      const client = await getRedisClient();
+      if (ttl) {
+        await client.setEx(key, ttl, value);
+      } else {
+        await client.set(key, value);
+      }
+      return true;
+    } catch (error) {
+      console.error('Cache set error:', error);
+      return false;
+    }
+  },
+
+  /**
+   * Delete value from cache
+   */
+  async del(key: string): Promise<boolean> {
+    try {
+      const client = await getRedisClient();
+      await client.del(key);
+      return true;
+    } catch (error) {
+      console.error('Cache delete error:', error);
+      return false;
+    }
+  },
+
+  /**
+   * Increment counter
+   */
+  async incr(key: string): Promise<number> {
+    try {
+      const client = await getRedisClient();
+      return await client.incr(key);
+    } catch (error) {
+      console.error('Cache increment error:', error);
+      return 0;
+    }
+  },
+
+  /**
+   * Set expiration
+   */
+  async expire(key: string, seconds: number): Promise<boolean> {
+    try {
+      const client = await getRedisClient();
+      await client.expire(key, seconds);
+      return true;
+    } catch (error) {
+      console.error('Cache expire error:', error);
+      return false;
+    }
+  }
+};
+
+export default cache;

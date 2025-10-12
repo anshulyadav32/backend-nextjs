@@ -1,48 +1,42 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { gatewayConfig } from '../config';
 
-export function corsMiddleware(request: NextRequest) {
-  const origin = request.headers.get('origin');
-  const allowedOrigins = gatewayConfig.cors.origin;
-
-  // Handle preflight requests
-  if (request.method === 'OPTIONS') {
-    const response = new NextResponse(null, { status: 200 });
-    
-    // Set CORS headers
-    if (origin && allowedOrigins.includes(origin)) {
-      response.headers.set('Access-Control-Allow-Origin', origin);
-    } else if (allowedOrigins.includes('*')) {
-      response.headers.set('Access-Control-Allow-Origin', '*');
-    }
-    
-    response.headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-    response.headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
-    response.headers.set('Access-Control-Allow-Credentials', 'true');
-    response.headers.set('Access-Control-Max-Age', '86400');
-    
-    return response;
-  }
-
-  // Handle actual requests
-  if (origin && allowedOrigins.includes(origin)) {
-    return NextResponse.next({
-      headers: {
-        'Access-Control-Allow-Origin': origin,
-        'Access-Control-Allow-Credentials': 'true',
-      }
-    });
-  }
-
-  return NextResponse.next();
+export interface CorsConfig {
+  origin: string[];
+  credentials: boolean;
+  methods?: string[];
+  headers?: string[];
 }
 
-export function corsHandler(handler: (req: NextRequest) => Promise<NextResponse>) {
-  return async (request: NextRequest) => {
-    const corsResponse = corsMiddleware(request);
-    if (corsResponse) {
-      return corsResponse;
+/**
+ * CORS middleware
+ */
+export function corsMiddleware(config: CorsConfig) {
+  return async (request: NextRequest): Promise<NextResponse | null> => {
+    const origin = request.headers.get('origin');
+    
+    // Handle preflight requests
+    if (request.method === 'OPTIONS') {
+      const response = new NextResponse(null, { status: 200 });
+      
+      if (origin && config.origin.includes(origin)) {
+        response.headers.set('Access-Control-Allow-Origin', origin);
+        response.headers.set('Access-Control-Allow-Credentials', config.credentials.toString());
+        response.headers.set('Access-Control-Allow-Methods', config.methods?.join(', ') || 'GET, POST, PUT, DELETE, OPTIONS');
+        response.headers.set('Access-Control-Allow-Headers', config.headers?.join(', ') || 'Content-Type, Authorization, X-API-Key');
+        response.headers.set('Access-Control-Max-Age', '86400'); // 24 hours
+      }
+      
+      return response;
     }
-    return handler(request);
+    
+    // Handle actual requests
+    if (origin && config.origin.includes(origin)) {
+      const response = NextResponse.next();
+      response.headers.set('Access-Control-Allow-Origin', origin);
+      response.headers.set('Access-Control-Allow-Credentials', config.credentials.toString());
+      return response;
+    }
+    
+    return null;
   };
 }

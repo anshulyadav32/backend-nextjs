@@ -1,46 +1,101 @@
-import Redis from 'ioredis';
+import { createClient, RedisClientType } from 'redis';
 
-// Use REDIS_URL if available, otherwise fall back to individual config
-const redisConfig = process.env.REDIS_URL 
-  ? process.env.REDIS_URL
-  : {
-      host: process.env.REDIS_HOST || 'localhost',
-      port: parseInt(process.env.REDIS_PORT || '6379'),
-      password: process.env.REDIS_PASSWORD,
-      db: parseInt(process.env.REDIS_DB || '0'),
-      retryDelayOnFailover: 100,
-      maxRetriesPerRequest: 3,
-      lazyConnect: true,
-      keepAlive: 30000,
-    };
+let redisClient: RedisClientType | null = null;
 
-// Create Redis client
-export const redis = new Redis(redisConfig);
+/**
+ * Get Redis client instance
+ */
+export async function getRedisClient(): Promise<RedisClientType> {
+  if (!redisClient) {
+    redisClient = createClient({
+      url: process.env.REDIS_URL || 'redis://localhost:6379'
+    });
+    
+    redisClient.on('error', (err) => {
+      console.error('Redis Client Error:', err);
+    });
+    
+    await redisClient.connect();
+  }
+  
+  return redisClient;
+}
 
-// Redis connection event handlers
-redis.on('connect', () => {
-  console.log('✅ Redis connected successfully');
-});
+/**
+ * Redis operations
+ */
+export const redis = {
+  /**
+   * Get value from Redis
+   */
+  async get(key: string): Promise<string | null> {
+    try {
+      const client = await getRedisClient();
+      return await client.get(key);
+    } catch (error) {
+      console.error('Redis get error:', error);
+      return null;
+    }
+  },
 
-redis.on('error', (error) => {
-  console.error('❌ Redis connection error:', error);
-});
+  /**
+   * Set value in Redis
+   */
+  async set(key: string, value: string, ttl?: number): Promise<boolean> {
+    try {
+      const client = await getRedisClient();
+      if (ttl) {
+        await client.setEx(key, ttl, value);
+      } else {
+        await client.set(key, value);
+      }
+      return true;
+    } catch (error) {
+      console.error('Redis set error:', error);
+      return false;
+    }
+  },
 
-redis.on('close', () => {
-  console.log('🔌 Redis connection closed');
-});
+  /**
+   * Delete value from Redis
+   */
+  async del(key: string): Promise<boolean> {
+    try {
+      const client = await getRedisClient();
+      await client.del(key);
+      return true;
+    } catch (error) {
+      console.error('Redis delete error:', error);
+      return false;
+    }
+  },
 
-// Graceful shutdown
-process.on('SIGINT', async () => {
-  console.log('🔄 Closing Redis connection...');
-  await redis.quit();
-  process.exit(0);
-});
+  /**
+   * Increment counter
+   */
+  async incr(key: string): Promise<number> {
+    try {
+      const client = await getRedisClient();
+      return await client.incr(key);
+    } catch (error) {
+      console.error('Redis increment error:', error);
+      return 0;
+    }
+  },
 
-process.on('SIGTERM', async () => {
-  console.log('🔄 Closing Redis connection...');
-  await redis.quit();
-  process.exit(0);
-});
+  /**
+   * Set expiration
+   */
+  async expire(key: string, seconds: number): Promise<boolean> {
+    try {
+      const client = await getRedisClient();
+      await client.expire(key, seconds);
+      return true;
+    } catch (error) {
+      console.error('Redis expire error:', error);
+      return false;
+    }
+  }
+};
 
 export default redis;

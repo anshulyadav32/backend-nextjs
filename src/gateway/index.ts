@@ -32,3 +32,8 @@ export { gatewayConfig } from './config';
 export { loadBalancer } from './middleware/loadBalancer';
 export { circuitBreaker } from './middleware/circuitBreaker';
 export { requestLogger } from './middleware/requestLogger';
+export { cors } from './middleware/cors';
+export { rateLimiter } from './middleware/rateLimiter';
+export { security } from './middleware/security';
+export { analytics } from './middleware/analytics';
+export { cache } from './middleware/cache';

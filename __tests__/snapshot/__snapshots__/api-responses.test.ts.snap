@@ -1,0 +1,259 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`API Response Snapshot Tests Authentication API Snapshots should match login error response snapshot: login-error-response 1`] = `
+{
+  "error": "Invalid credentials",
+}
+`;
+
+exports[`API Response Snapshot Tests Authentication API Snapshots should match login success response snapshot: login-success-response 1`] = `
+{
+  "error": "Internal server error",
+  "user": {
+    "createdAt": "2024-01-01T00:00:00.000Z",
+    "updatedAt": "2024-01-01T00:00:00.000Z",
+  },
+}
+`;
+
+exports[`API Response Snapshot Tests Authentication API Snapshots should match rate limit error response snapshot: rate-limit-error-response 1`] = `
+{
+  "error": "Rate limit exceeded",
+}
+`;
+
+exports[`API Response Snapshot Tests Configuration Snapshots should match database schema snapshot: database-schema 1`] = `
+{
+  "Email": {
+    "createdAt": "DateTime",
+    "email": "String",
+    "id": "String",
+    "isPrimary": "Boolean",
+    "isVerified": "Boolean",
+    "updatedAt": "DateTime",
+    "userId": "String",
+  },
+  "Password": {
+    "createdAt": "DateTime",
+    "hash": "String",
+    "id": "String",
+    "updatedAt": "DateTime",
+    "userId": "String",
+  },
+  "User": {
+    "createdAt": "DateTime",
+    "email": "String",
+    "firstName": "String",
+    "id": "String",
+    "is2FAEnabled": "Boolean",
+    "isEmailVerified": "Boolean",
+    "lastName": "String",
+    "role": "UserRole",
+    "updatedAt": "DateTime",
+  },
+}
+`;
+
+exports[`API Response Snapshot Tests Configuration Snapshots should match gateway configuration snapshot: gateway-configuration 1`] = `
+{
+  "cors": {
+    "enabled": true,
+    "headers": [
+      "Content-Type",
+      "Authorization",
+    ],
+    "methods": [
+      "GET",
+      "POST",
+      "PUT",
+      "DELETE",
+      "OPTIONS",
+    ],
+    "origins": [
+      "http://localhost:3000",
+      "http://localhost:3001",
+    ],
+  },
+  "host": "localhost",
+  "port": 3000,
+  "rateLimit": {
+    "enabled": true,
+    "max": 100,
+    "windowMs": 900000,
+  },
+  "security": {
+    "csrf": true,
+    "enabled": true,
+    "helmet": true,
+  },
+  "services": {
+    "auth": {
+      "baseUrl": "http://localhost:3001",
+      "timeout": 5000,
+    },
+    "email": {
+      "baseUrl": "http://localhost:3003",
+      "timeout": 5000,
+    },
+    "user": {
+      "baseUrl": "http://localhost:3002",
+      "timeout": 5000,
+    },
+  },
+}
+`;
+
+exports[`API Response Snapshot Tests Data Structure Snapshots should match API error structure snapshot: api-error-structure 1`] = `
+{
+  "code": "INVALID_CREDENTIALS",
+  "error": "Invalid credentials",
+  "method": "POST",
+  "path": "/api/auth/login/password",
+  "statusCode": 401,
+  "timestamp": "2024-01-01T00:00:00.000Z",
+}
+`;
+
+exports[`API Response Snapshot Tests Data Structure Snapshots should match token payload structure snapshot: token-payload-structure 1`] = `
+{
+  "email": "test@example.com",
+  "exp": 1704067800,
+  "iat": 1704067200,
+  "role": "user",
+  "type": "access",
+  "userId": "user123",
+}
+`;
+
+exports[`API Response Snapshot Tests Data Structure Snapshots should match user object structure snapshot: user-object-structure 1`] = `
+{
+  "createdAt": "2024-01-01T00:00:00.000Z",
+  "emails": [
+    {
+      "email": "test@example.com",
+      "id": "email123",
+      "isPrimary": true,
+      "isVerified": true,
+    },
+  ],
+  "firstName": "John",
+  "hasPassword": true,
+  "id": "user123",
+  "is2FAEnabled": false,
+  "isEmailVerified": true,
+  "lastName": "Doe",
+  "passkeys": [],
+  "primaryEmail": "test@example.com",
+  "role": "user",
+  "updatedAt": "2024-01-01T00:00:00.000Z",
+}
+`;
+
+exports[`API Response Snapshot Tests Environment Snapshots should match development environment snapshot: development-environment 1`] = `
+{
+  "DATABASE_URL": "postgresql://localhost:5432/backend_dev",
+  "JWT_SECRET": "dev-secret-key",
+  "LOG_LEVEL": "debug",
+  "NODE_ENV": "development",
+  "REDIS_URL": "redis://localhost:6379",
+  "SMTP_HOST": "localhost",
+  "SMTP_PORT": 1025,
+}
+`;
+
+exports[`API Response Snapshot Tests Environment Snapshots should match production environment snapshot: production-environment 1`] = `
+{
+  "DATABASE_URL": "postgresql://user:pass@prod-db:5432/backend",
+  "JWT_SECRET": "prod-secret-key",
+  "LOG_LEVEL": "info",
+  "NODE_ENV": "production",
+  "REDIS_URL": "redis://prod-redis:6379",
+  "SMTP_HOST": "smtp.provider.com",
+  "SMTP_PORT": 587,
+}
+`;
+
+exports[`API Response Snapshot Tests Error Response Snapshots should match server error response snapshot: server-error-response 1`] = `
+{
+  "error": "Internal server error",
+}
+`;
+
+exports[`API Response Snapshot Tests Error Response Snapshots should match validation error response snapshot: validation-error-response 1`] = `
+{
+  "details": [
+    {
+      "code": "invalid_string",
+      "message": "Invalid email address",
+      "path": [
+        "email",
+      ],
+      "validation": "email",
+    },
+    {
+      "code": "too_small",
+      "exact": false,
+      "inclusive": true,
+      "message": "Password is required",
+      "minimum": 1,
+      "path": [
+        "password",
+      ],
+      "type": "string",
+    },
+  ],
+  "error": "Invalid input data",
+}
+`;
+
+exports[`API Response Snapshot Tests Gateway API Snapshots should match gateway info response snapshot: gateway-info-response 1`] = `
+{
+  "config": {
+    "host": "localhost",
+    "middleware": 6,
+    "port": 3000,
+    "services": [
+      "auth",
+      "user",
+      "email",
+    ],
+  },
+  "environment": "test",
+  "features": [
+    "Load Balancing",
+    "Circuit Breaker",
+    "Rate Limiting",
+    "CORS",
+    "Security",
+    "Analytics",
+  ],
+  "name": "API Gateway",
+  "services": {
+    "auth": {
+      "status": "running",
+      "uptime": 12345.67,
+    },
+    "email": {
+      "status": "running",
+      "uptime": 12345.67,
+    },
+    "user": {
+      "status": "running",
+      "uptime": 12345.67,
+    },
+  },
+  "status": "running",
+  "timestamp": "2024-01-01T00:00:00.000Z",
+  "uptime": 12345.67,
+  "version": "1.0.0",
+}
+`;
+
+exports[`API Response Snapshot Tests Health Check API Snapshots should match health check response snapshot: health-check-response 1`] = `
+{
+  "environment": "test",
+  "message": "Application is running",
+  "status": "healthy",
+  "timestamp": "2024-01-01T00:00:00.000Z",
+}
+`;

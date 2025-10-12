@@ -1,3 +1,7 @@
+/**
+ * Gateway Configuration
+ */
+
 export interface GatewayConfig {
   port: number;
   host: string;
@@ -42,61 +46,106 @@ export interface GatewayConfig {
   };
   logging: {
     enabled: boolean;
-    level: 'debug' | 'info' | 'warn' | 'error';
+    level: string;
     maxLogs: number;
   };
 }
 
+/**
+ * Parse comma-separated environment variable
+ */
+function parseCommaSeparated(value: string | undefined, defaultValue: string[]): string[] {
+  if (!value) return defaultValue;
+  return value.split(',').map(item => item.trim());
+}
+
+/**
+ * Parse number with fallback
+ */
+function parseNumber(value: string | undefined, defaultValue: number): number {
+  if (!value) return defaultValue;
+  const parsed = parseInt(value, 10);
+  return isNaN(parsed) ? NaN : parsed;
+}
+
+/**
+ * Parse boolean with fallback
+ */
+function parseBoolean(value: string | undefined, defaultValue: boolean): boolean {
+  if (!value) return defaultValue;
+  return value.toLowerCase() === 'true';
+}
+
+/**
+ * Gateway configuration
+ */
 export const gatewayConfig: GatewayConfig = {
-  port: parseInt(process.env.GATEWAY_PORT || '3000'),
+  // Server configuration
+  port: parseNumber(process.env.GATEWAY_PORT, 3000),
   host: process.env.GATEWAY_HOST || 'localhost',
+
+  // CORS configuration
   cors: {
-    origin: process.env.CORS_ORIGIN?.split(',') || [
+    origin: parseCommaSeparated(process.env.CORS_ORIGIN, [
       'http://localhost:3000',
       'http://localhost:3001',
       'http://localhost:19006',
       'http://localhost:8080'
-    ],
-    credentials: true
+    ]),
+    credentials: parseBoolean(process.env.CORS_CREDENTIALS, true)
   },
+
+  // Rate limiting configuration
   rateLimit: {
-    windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS || '900000'), // 15 minutes
-    max: parseInt(process.env.RATE_LIMIT_MAX_REQUESTS || '100'),
-    skipSuccessfulRequests: false
+    windowMs: parseNumber(process.env.RATE_LIMIT_WINDOW_MS, 900000), // 15 minutes
+    max: parseNumber(process.env.RATE_LIMIT_MAX_REQUESTS, 100),
+    skipSuccessfulRequests: parseBoolean(process.env.RATE_LIMIT_SKIP_SUCCESSFUL, false)
   },
+
+  // Security configuration
   security: {
     jwtSecret: process.env.JWT_ACCESS_SECRET || 'fallback-secret',
     refreshSecret: process.env.JWT_REFRESH_SECRET || 'fallback-refresh-secret',
-    bcryptRounds: 12
+    bcryptRounds: parseNumber(process.env.BCRYPT_ROUNDS, 12)
   },
+
+  // Service configuration
   services: {
     auth: {
       baseUrl: process.env.AUTH_SERVICE_URL || 'http://localhost:3000/api/auth',
-      timeout: 10000
+      timeout: parseNumber(process.env.AUTH_SERVICE_TIMEOUT, 10000)
     },
     user: {
       baseUrl: process.env.USER_SERVICE_URL || 'http://localhost:3000/api/account',
-      timeout: 10000
+      timeout: parseNumber(process.env.USER_SERVICE_TIMEOUT, 10000)
     },
     email: {
       baseUrl: process.env.EMAIL_SERVICE_URL || 'http://localhost:3000/api/email',
-      timeout: 15000
+      timeout: parseNumber(process.env.EMAIL_SERVICE_TIMEOUT, 15000)
     }
   },
+
+  // Load balancer configuration
   loadBalancer: {
-    enabled: process.env.LOAD_BALANCER_ENABLED === 'true' || true,
+    enabled: parseBoolean(process.env.LOAD_BALANCER_ENABLED, true),
     strategy: (process.env.LOAD_BALANCER_STRATEGY as 'round-robin' | 'weighted' | 'least-connections') || 'round-robin',
-    healthCheckInterval: parseInt(process.env.HEALTH_CHECK_INTERVAL || '30000') // 30 seconds
+    healthCheckInterval: parseNumber(process.env.HEALTH_CHECK_INTERVAL, 30000)
   },
+
+  // Circuit breaker configuration
   circuitBreaker: {
-    enabled: process.env.CIRCUIT_BREAKER_ENABLED === 'true' || true,
-    failureThreshold: parseInt(process.env.CIRCUIT_BREAKER_FAILURE_THRESHOLD || '5'),
-    timeout: parseInt(process.env.CIRCUIT_BREAKER_TIMEOUT || '60000'), // 1 minute
-    successThreshold: parseInt(process.env.CIRCUIT_BREAKER_SUCCESS_THRESHOLD || '3')
+    enabled: parseBoolean(process.env.CIRCUIT_BREAKER_ENABLED, true),
+    failureThreshold: parseNumber(process.env.CIRCUIT_BREAKER_FAILURE_THRESHOLD, 5),
+    timeout: parseNumber(process.env.CIRCUIT_BREAKER_TIMEOUT, 60000),
+    successThreshold: parseNumber(process.env.CIRCUIT_BREAKER_SUCCESS_THRESHOLD, 3)
   },
+
+  // Logging configuration
   logging: {
-    enabled: process.env.LOGGING_ENABLED === 'true' || true,
-    level: (process.env.LOG_LEVEL as 'debug' | 'info' | 'warn' | 'error') || 'info',
-    maxLogs: parseInt(process.env.MAX_LOGS || '1000')
+    enabled: parseBoolean(process.env.LOGGING_ENABLED, true),
+    level: process.env.LOG_LEVEL || 'info',
+    maxLogs: parseNumber(process.env.MAX_LOGS, 1000)
   }
 };
+
+export default gatewayConfig;

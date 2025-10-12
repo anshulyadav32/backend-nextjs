@@ -1,54 +1,41 @@
-import { NextRequest, NextResponse } from 'next/server';
-import jwt from 'jsonwebtoken';
-import bcrypt from 'bcryptjs';
+import { prisma } from '@/lib/db';
+import { cache } from '@/lib/cache';
+import { generateAccessToken, generateRefreshToken, verifyAccessToken, verifyRefreshToken } from '@/lib/jwt';
+import { hashPassword, verifyPassword } from '@/lib/password';
+import { sendEmail } from '@/lib/email';
 import { authenticator } from 'otplib';
 import QRCode from 'qrcode';
-import { prisma as db } from '../db';
-import { cache } from '../cache';
 
 export interface User {
   id: string;
   email: string;
-  role: 'superadmin' | 'admin' | 'user';
+  firstName: string;
+  lastName: string;
+  role: string;
   isEmailVerified: boolean;
   is2FAEnabled: boolean;
-  twoFactorSecret?: string;
   createdAt: Date;
   updatedAt: Date;
 }
 
-export interface TokenPair {
-  accessToken: string;
-  refreshToken: string;
-  expiresIn: number;
+export interface AuthResult {
+  success: boolean;
+  user?: User;
+  accessToken?: string;
+  refreshToken?: string;
+  message?: string;
 }
 
-export interface RefreshTokenPayload {
-  userId: string;
-  tokenId: string;
-  type: 'refresh';
+export interface TwoFactorSetup {
+  secret: string;
+  qrCode: string;
+  backupCodes: string[];
 }
 
-export interface AccessTokenPayload {
-  userId: string;
-  email: string;
-  role: string;
-  type: 'access';
-}
-
-export class AdvancedAuth {
+class AdvancedAuth {
   private static instance: AdvancedAuth;
-  private readonly accessTokenSecret: string;
-  private readonly refreshTokenSecret: string;
-  private readonly accessTokenExpiry: string;
-  private readonly refreshTokenExpiry: string;
 
-  private constructor() {
-    this.accessTokenSecret = process.env.JWT_ACCESS_SECRET || 'fallback-access-secret';
-    this.refreshTokenSecret = process.env.JWT_REFRESH_SECRET || 'fallback-refresh-secret';
-    this.accessTokenExpiry = process.env.JWT_ACCESS_EXPIRY || '15m';
-    this.refreshTokenExpiry = process.env.JWT_REFRESH_EXPIRY || '7d';
-  }
+  private constructor() {}
 
   public static getInstance(): AdvancedAuth {
     if (!AdvancedAuth.instance) {
@@ -57,261 +44,558 @@ export class AdvancedAuth {
     return AdvancedAuth.instance;
   }
 
-  // Generate token pair (access + refresh)
-  public async generateTokenPair(user: User): Promise<TokenPair> {
-    const tokenId = crypto.randomUUID();
-    
-    // Generate access token (short-lived)
-    const accessToken = jwt.sign(
-      {
+  /**
+   * Register new user
+   */
+  async register(email: string, password: string, firstName: string, lastName: string): Promise<AuthResult> {
+    try {
+      // Check if user already exists
+      const existingUser = await prisma.user.findUnique({
+        where: { email }
+      });
+
+      if (existingUser) {
+        return {
+          success: false,
+          message: 'User already exists'
+        };
+      }
+
+      // Hash password
+      const hashedPassword = await hashPassword(password);
+
+      // Create user
+      const user = await prisma.user.create({
+        data: {
+          email,
+          firstName,
+          lastName,
+          role: 'user',
+          isEmailVerified: false,
+          is2FAEnabled: false,
+          password: {
+            create: {
+              hash: hashedPassword
+            }
+          }
+        }
+      });
+
+      // Generate tokens
+      const accessToken = generateAccessToken({
         userId: user.id,
         email: user.email,
-        role: user.role,
-        type: 'access'
-      } as AccessTokenPayload,
-      this.accessTokenSecret,
-      { expiresIn: this.accessTokenExpiry }
-    );
+        role: user.role
+      });
 
-    // Generate refresh token (long-lived)
-    const refreshToken = jwt.sign(
-      {
+      const refreshToken = generateRefreshToken({
         userId: user.id,
-        tokenId,
-        type: 'refresh'
-      } as RefreshTokenPayload,
-      this.refreshTokenSecret,
-      { expiresIn: this.refreshTokenExpiry }
-    );
+        tokenId: crypto.randomUUID()
+      });
 
-    // Store refresh token in Redis with expiry
-    const refreshTokenExpiry = this.parseExpiry(this.refreshTokenExpiry);
-    await cache.set(`refresh_token:${tokenId}`, user.id, refreshTokenExpiry);
+      // Store refresh token in database
+      await prisma.refreshToken.create({
+        data: {
+          token: refreshToken,
+          userId: user.id,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days
+        }
+      });
+
+      // Also store in cache for quick access
+      await cache.set(`refresh_token:${user.id}`, user.id, 7 * 24 * 60 * 60); // 7 days
 
     return {
+        success: true,
+        user: {
+          id: user.id,
+          email: user.email,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          role: user.role,
+          isEmailVerified: user.isEmailVerified,
+          is2FAEnabled: user.is2FAEnabled,
+          createdAt: user.createdAt,
+          updatedAt: user.updatedAt
+        },
       accessToken,
-      refreshToken,
-      expiresIn: this.parseExpiry(this.accessTokenExpiry)
-    };
+        refreshToken
+      };
+    } catch (error) {
+      console.error('Registration error:', error);
+      return {
+        success: false,
+        message: 'Registration failed'
+      };
+    }
   }
 
-  // Refresh access token using refresh token
-  public async refreshAccessToken(refreshToken: string): Promise<TokenPair | null> {
+  /**
+   * Login user
+   */
+  async login(email: string, password: string): Promise<AuthResult> {
     try {
-      const decoded = jwt.verify(refreshToken, this.refreshTokenSecret) as RefreshTokenPayload;
-      
-      if (decoded.type !== 'refresh') {
-        throw new Error('Invalid token type');
+      // Find user
+      const user = await prisma.user.findUnique({
+        where: { email },
+        include: { password: true }
+      });
+
+      if (!user || !user.password) {
+        return {
+          success: false,
+          message: 'Invalid credentials'
+        };
       }
 
-      // Verify refresh token exists in cache
-      const cachedUserId = await cache.get(`refresh_token:${decoded.tokenId}`);
-      if (!cachedUserId || cachedUserId !== decoded.userId) {
-        throw new Error('Invalid refresh token');
+      // Verify password
+      const isValidPassword = await verifyPassword(password, user.password.hash);
+      if (!isValidPassword) {
+        return {
+          success: false,
+          message: 'Invalid credentials'
+        };
       }
 
-      // Get user from database
-      const user = await db.user.findUnique({
-        where: { id: decoded.userId }
+      // Check rate limiting
+      const rateLimitKey = `login_attempts:${user.id}`;
+      const attempts = await cache.incr(rateLimitKey);
+      await cache.expire(rateLimitKey, 900); // 15 minutes
+
+      if (attempts > 5) {
+        return {
+          success: false,
+          message: 'Too many login attempts. Please try again later.'
+        };
+      }
+
+      // Generate tokens
+      const accessToken = generateAccessToken({
+        userId: user.id,
+        email: user.email,
+        role: user.role
+      });
+
+      const refreshToken = generateRefreshToken({
+        userId: user.id,
+        tokenId: crypto.randomUUID()
+      });
+
+      // Store refresh token
+      await prisma.refreshToken.create({
+        data: {
+          token: refreshToken,
+          userId: user.id,
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days
+        }
+      });
+
+      // Clear rate limit on successful login
+      await cache.del(rateLimitKey);
+
+      return {
+        success: true,
+        user: {
+          id: user.id,
+          email: user.email,
+          firstName: user.firstName,
+          lastName: user.lastName,
+          role: user.role,
+          isEmailVerified: user.isEmailVerified,
+          is2FAEnabled: user.is2FAEnabled,
+          createdAt: user.createdAt,
+          updatedAt: user.updatedAt
+        },
+        accessToken,
+        refreshToken
+      };
+    } catch (error) {
+      console.error('Login error:', error);
+      return {
+        success: false,
+        message: 'Login failed'
+      };
+    }
+  }
+
+  /**
+   * Setup 2FA
+   */
+  async setup2FA(userId: string): Promise<TwoFactorSetup | null> {
+    try {
+      // Check if user exists
+      const user = await prisma.user.findUnique({
+        where: { id: userId }
       });
 
       if (!user) {
         throw new Error('User not found');
       }
 
-      // Generate new token pair
-      return await this.generateTokenPair(user as User);
+      const secret = authenticator.generateSecret();
+      const qrCode = await QRCode.toDataURL(authenticator.keyuri('user@example.com', 'API Gateway', secret));
+      
+      // Generate backup codes
+      const backupCodes = Array.from({ length: 10 }, () => 
+        Math.random().toString(36).substring(2, 8).toUpperCase()
+      );
 
+      // Store secret in cache temporarily
+      await cache.set(`2fa_secret:${userId}`, secret, 600); // 10 minutes
+      await cache.set(`2fa_backup:${userId}`, JSON.stringify(backupCodes), 600);
+
+      return {
+        secret,
+        qrCode,
+        backupCodes
+      };
     } catch (error) {
-      console.error('Token refresh error:', error);
-      return null;
+      console.error('2FA setup error:', error);
+      throw error;
     }
   }
 
-  // Verify access token
-  public async verifyAccessToken(token: string): Promise<AccessTokenPayload | null> {
+  /**
+   * Verify 2FA setup
+   */
+  async verify2FASetup(userId: string, token: string): Promise<boolean> {
     try {
-      const decoded = jwt.verify(token, this.accessTokenSecret) as AccessTokenPayload;
-      
-      if (decoded.type !== 'access') {
-        throw new Error('Invalid token type');
+      const secret = await cache.get(`2fa_secret:${userId}`);
+      if (!secret) {
+        return false;
       }
 
-      return decoded;
+      const isValid = authenticator.verify({ token, secret });
+      if (isValid) {
+        // Store secret in database
+        await prisma.user.update({
+          where: { id: userId },
+          data: { 
+            twoFactorSecret: secret,
+            is2FAEnabled: true 
+          }
+        });
+
+        // Clean up cache
+        await cache.del(`2fa_secret:${userId}`);
+        await cache.del(`2fa_backup:${userId}`);
+      }
+
+      return isValid;
     } catch (error) {
-      console.error('Token verification error:', error);
-      return null;
+      console.error('2FA verification error:', error);
+      return false;
     }
   }
 
-  // Revoke refresh token
-  public async revokeRefreshToken(tokenId: string): Promise<void> {
-    await cache.del(`refresh_token:${tokenId}`);
-  }
-
-  // Revoke all user tokens
-  public async revokeAllUserTokens(userId: string): Promise<void> {
-    // This would require storing token IDs per user in a more complex setup
-    // For now, we'll implement a simple version
-    console.log(`Revoking all tokens for user: ${userId}`);
-  }
-
-  // 2FA Setup
-  public async setup2FA(userId: string): Promise<{ secret: string; qrCode: string }> {
-    const secret = authenticator.generateSecret();
-    const user = await db.user.findUnique({
-      where: { id: userId }
-    });
-
-    if (!user) {
-      throw new Error('User not found');
-    }
-
-    // Store 2FA secret temporarily (will be confirmed after verification)
-    await cache.set(`2fa_secret:${userId}`, secret, 600); // 10 minutes
-
-    const otpauth = authenticator.keyuri(
-      user.email,
-      process.env.APP_NAME || 'Your App',
-      secret
-    );
-
-    const qrCode = await QRCode.toDataURL(otpauth);
-
-    return { secret, qrCode };
-  }
-
-  // Verify 2FA token
-  public async verify2FA(userId: string, token: string): Promise<boolean> {
+  /**
+   * Verify 2FA token
+   */
+  async verify2FA(userId: string, token: string): Promise<boolean> {
+    try {
     const secret = await cache.get(`2fa_secret:${userId}`);
     if (!secret) {
       throw new Error('2FA setup not initiated');
     }
 
-    const isValid = authenticator.verify({ token, secret });
+      const isValid = authenticator.verify({
+        token,
+        secret
+      });
     
     if (isValid) {
-      // Enable 2FA for user
-      await db.user.update({
+        // Store in database
+        await prisma.user.update({
         where: { id: userId },
         data: { 
           is2FAEnabled: true,
           twoFactorSecret: secret
         }
       });
-
-      // Clear temporary secret
-      await cache.del(`2fa_secret:${userId}`);
     }
 
     return isValid;
+    } catch (error) {
+      console.error('2FA verification error:', error);
+      throw error;
+    }
   }
 
-  // Authenticate with 2FA
-  public async authenticate2FA(userId: string, token: string): Promise<boolean> {
-    const user = await db.user.findUnique({
-      where: { id: userId }
+  /**
+   * Check user permissions
+   */
+  hasPermission(userRole: string, requiredRole: string): boolean {
+    try {
+      // Role hierarchy
+      const roleHierarchy = {
+        superadmin: ['admin', 'user'],
+        admin: ['user'],
+        user: []
+      };
+
+      if (userRole === requiredRole) {
+        return true;
+      }
+
+      return roleHierarchy[userRole as keyof typeof roleHierarchy]?.includes(requiredRole) || false;
+    } catch (error) {
+      console.error('Permission check error:', error);
+      return false;
+    }
+  }
+
+  /**
+   * Generate token pair
+   */
+  async generateTokenPair(user: User): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
+    const accessToken = generateAccessToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role
     });
 
-    if (!user || !user.is2FAEnabled || !user.twoFactorSecret) {
-      return false;
-    }
+    const refreshToken = generateRefreshToken({
+      userId: user.id,
+      tokenId: crypto.randomUUID()
+    });
 
-    return authenticator.verify({ token, secret: user.twoFactorSecret });
-  }
-
-  // Role-based access control
-  public hasPermission(userRole: string, requiredRole: string): boolean {
-    const roleHierarchy = {
-      'user': 1,
-      'admin': 2,
-      'superadmin': 3
-    };
-
-    const userLevel = roleHierarchy[userRole as keyof typeof roleHierarchy] || 0;
-    const requiredLevel = roleHierarchy[requiredRole as keyof typeof roleHierarchy] || 0;
-
-    return userLevel >= requiredLevel;
-  }
-
-  // Middleware for role-based access
-  public requireRole(requiredRole: string) {
-    return async (request: NextRequest): Promise<NextResponse | null> => {
-      const authHeader = request.headers.get('authorization');
-      if (!authHeader?.startsWith('Bearer ')) {
-        return new NextResponse(
-          JSON.stringify({ error: 'Unauthorized', message: 'No token provided' }),
-          { status: 401, headers: { 'Content-Type': 'application/json' } }
-        );
+    // Store refresh token in database
+    await prisma.refreshToken.create({
+      data: {
+        token: refreshToken,
+        userId: user.id,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000) // 7 days
       }
+    });
 
-      const token = authHeader.substring(7);
-      const payload = await this.verifyAccessToken(token);
+    // Also store in cache for quick access
+    await cache.set(`refresh_token:${user.id}`, user.id, 7 * 24 * 60 * 60); // 7 days
 
+    return {
+      accessToken,
+      refreshToken,
+      expiresIn: 15 * 60 // 15 minutes in seconds
+    };
+  }
+
+  /**
+   * Verify access token
+   */
+  async verifyAccessToken(token: string): Promise<TokenPayload | null> {
+    return verifyAccessToken(token);
+  }
+
+  /**
+   * Refresh access token
+   */
+  async refreshAccessToken(refreshToken: string): Promise<{ accessToken: string; refreshToken: string } | null> {
+    const payload = verifyRefreshToken(refreshToken);
       if (!payload) {
-        return new NextResponse(
-          JSON.stringify({ error: 'Unauthorized', message: 'Invalid token' }),
-          { status: 401, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-
-      if (!this.hasPermission(payload.role, requiredRole)) {
-        return new NextResponse(
-          JSON.stringify({ error: 'Forbidden', message: 'Insufficient permissions' }),
-          { status: 403, headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-
-      // Add user info to request headers for downstream use
-      request.headers.set('X-User-ID', payload.userId);
-      request.headers.set('X-User-Role', payload.role);
-
       return null;
+    }
+
+    // Check if token exists in cache
+    const cachedUserId = await cache.get(`refresh_token:${payload.userId}`);
+    if (!cachedUserId || cachedUserId !== payload.userId) {
+      return null;
+    }
+
+    // Get user from database
+    const user = await prisma.user.findUnique({
+      where: { id: payload.userId }
+    });
+
+    if (!user) {
+      return null;
+    }
+
+    // Generate new access token
+    const newAccessToken = generateAccessToken({
+      userId: user.id,
+      email: user.email,
+      role: user.role
+    });
+
+    // Generate new refresh token
+    const newRefreshToken = generateRefreshToken({
+      userId: user.id,
+      tokenId: crypto.randomUUID()
+    });
+
+    // Update cache with new refresh token
+    await cache.set(`refresh_token:${user.id}`, user.id, 7 * 24 * 60 * 60); // 7 days
+
+    return {
+      accessToken: newAccessToken,
+      refreshToken: newRefreshToken
     };
   }
 
-  // Rate limiting for authentication attempts
-  public async checkAuthRateLimit(identifier: string): Promise<boolean> {
-    const key = `auth_attempts:${identifier}`;
-    const attempts = await cache.get(key) || '0';
-    const count = parseInt(attempts);
+  /**
+   * Revoke refresh token
+   */
+  async revokeRefreshToken(tokenId: string): Promise<void> {
+    await cache.del(`refresh_token:${tokenId}`);
+  }
 
-    if (count >= 5) { // Max 5 attempts per 15 minutes
+  /**
+   * Hash password
+   */
+  async hashPassword(password: string): Promise<string> {
+    return hashPassword(password);
+  }
+
+  /**
+   * Verify password
+   */
+  async verifyPassword(password: string, hash: string): Promise<boolean> {
+    return verifyPassword(password, hash);
+  }
+
+  /**
+   * Authenticate user with password
+   */
+  async authenticateUser(user: User, password: string, hash: string): Promise<AuthResult> {
+    const isValidPassword = await this.verifyPassword(password, hash);
+    
+    if (!isValidPassword) {
+      return {
+        success: false,
+        message: 'Invalid credentials'
+      };
+    }
+
+    if (user.is2FAEnabled) {
+      return {
+        success: false,
+        requires2FA: true,
+        message: '2FA required'
+      };
+    }
+
+    const tokenPair = await this.generateTokenPair(user);
+    
+    return {
+      success: true,
+      user,
+      accessToken: tokenPair.accessToken,
+      refreshToken: tokenPair.refreshToken,
+      message: 'Authentication successful'
+    };
+  }
+
+  /**
+   * Check authentication rate limit
+   */
+  async checkAuthRateLimit(identifier: string): Promise<boolean> {
+    const key = `auth_attempts:${identifier}`;
+    const attempts = await cache.incr(key);
+    
+    if (attempts === 1) {
+      await cache.expire(key, 900); // 15 minutes
+    }
+
+    // Allow up to 4 attempts per 15 minutes (block on 5th attempt)
+    return attempts < 5;
+  }
+
+  /**
+   * Authenticate 2FA
+   */
+  async authenticate2FA(userId: string, token: string): Promise<boolean> {
+    try {
+      const user = await prisma.user.findUnique({
+        where: { id: userId }
+      });
+
+      if (!user || !user.is2FAEnabled) {
+        return false;
+      }
+
+      // Get 2FA secret from cache
+      const secret = await cache.get(`2fa_secret:${userId}`);
+      if (!secret) {
       return false;
     }
 
-    await cache.incr(key);
-    await cache.expire(key, 900); // 15 minutes
+      // Verify TOTP token
+      const isValid = authenticator.verify({
+        token,
+        secret
+      });
 
-    return true;
+      return isValid;
+    } catch (error) {
+      console.error('2FA authentication error:', error);
+      return false;
+    }
   }
 
-  // Password hashing
-  public async hashPassword(password: string): Promise<string> {
-    return bcrypt.hash(password, 12);
-  }
+  /**
+   * Refresh access token
+   */
+  async refreshToken(refreshToken: string): Promise<AuthResult> {
+    try {
+      const payload = verifyRefreshToken(refreshToken);
+      if (!payload) {
+        return {
+          success: false,
+          message: 'Invalid refresh token'
+        };
+      }
 
-  // Password verification
-  public async verifyPassword(password: string, hash: string): Promise<boolean> {
-    return bcrypt.compare(password, hash);
-  }
+      // Check if token exists in database
+      const tokenRecord = await prisma.refreshToken.findUnique({
+        where: { token: refreshToken },
+        include: { user: true }
+      });
 
-  // Parse expiry string to seconds
-  private parseExpiry(expiry: string): number {
-    const match = expiry.match(/^(\d+)([smhd])$/);
-    if (!match) return 3600; // Default 1 hour
+      if (!tokenRecord || tokenRecord.expiresAt < new Date()) {
+        return {
+          success: false,
+          message: 'Invalid or expired refresh token'
+        };
+      }
 
-    const value = parseInt(match[1]);
-    const unit = match[2];
+      // Generate new access token
+      const accessToken = generateAccessToken({
+        userId: tokenRecord.user.id,
+        email: tokenRecord.user.email,
+        role: tokenRecord.user.role
+      });
 
-    switch (unit) {
-      case 's': return value;
-      case 'm': return value * 60;
-      case 'h': return value * 3600;
-      case 'd': return value * 86400;
-      default: return 3600;
+      return {
+        success: true,
+        accessToken
+      };
+    } catch (error) {
+      console.error('Token refresh error:', error);
+      return {
+        success: false,
+        message: 'Token refresh failed'
+      };
     }
   }
 }
 
-export const advancedAuth = AdvancedAuth.getInstance();
+// Create instance for exports
+const advancedAuthInstance = new AdvancedAuth();
+
+// Export individual methods for direct use with unique names
+export const generateTokenPair = advancedAuthInstance.generateTokenPair.bind(advancedAuthInstance);
+export const verifyAccessTokenAdvanced = advancedAuthInstance.verifyAccessToken.bind(advancedAuthInstance);
+export const refreshAccessTokenAdvanced = advancedAuthInstance.refreshAccessToken.bind(advancedAuthInstance);
+export const revokeRefreshToken = advancedAuthInstance.revokeRefreshToken.bind(advancedAuthInstance);
+export const hashPasswordAdvanced = advancedAuthInstance.hashPassword.bind(advancedAuthInstance);
+export const verifyPasswordAdvanced = advancedAuthInstance.verifyPassword.bind(advancedAuthInstance);
+export const checkAuthRateLimit = advancedAuthInstance.checkAuthRateLimit.bind(advancedAuthInstance);
+export const authenticate2FA = advancedAuthInstance.authenticate2FA.bind(advancedAuthInstance);
+export const setup2FA = advancedAuthInstance.setup2FA.bind(advancedAuthInstance);
+export const verify2FA = advancedAuthInstance.verify2FA.bind(advancedAuthInstance);
+export const hasPermission = advancedAuthInstance.hasPermission.bind(advancedAuthInstance);
+
+// Export instance as advancedAuth
+export const advancedAuth = advancedAuthInstance;
+
+export { AdvancedAuth };
+export default AdvancedAuth;
