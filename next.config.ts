@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
     // Disable TypeScript errors during builds
     ignoreBuildErrors: true,
   },
+  output: 'standalone',
 };
 
 export default nextConfig;
