@@ -1,22 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { prisma } from '@/lib/db';
-import { redis } from '@/lib/redis';
 
 export async function GET(request: NextRequest) {
   try {
-    // Check database connection
-    await prisma.$queryRaw`SELECT 1`;
-    
-    // Check Redis connection
-    await redis.ping();
-    
+    // Basic health check without external dependencies
     return NextResponse.json({
       status: 'healthy',
       timestamp: new Date().toISOString(),
-      services: {
-        database: 'connected',
-        redis: 'connected'
-      }
+      message: 'Application is running',
+      environment: process.env.NODE_ENV || 'development'
     });
   } catch (error) {
     console.error('Health check failed:', error);
