@@ -151,6 +151,48 @@ try {
 // Global test timeout
 jest.setTimeout(10000);
 
+// Suppress console errors during tests
+const originalConsoleError = console.error;
+const originalConsoleLog = console.log;
+
+beforeAll(() => {
+  // Suppress console.error for known test errors
+  console.error = (...args) => {
+    const message = args[0];
+    if (typeof message === 'string') {
+      // Only suppress known test error patterns
+      if (
+        message.includes('Login error:') ||
+        message.includes('Database error') ||
+        message.includes('Database connection failed') ||
+        message.includes('2FA setup error:') ||
+        message.includes('2FA verification error:') ||
+        message.includes('Auth middleware error:') ||
+        message.includes('Gateway error:') ||
+        message.includes('Cannot read properties of undefined')
+      ) {
+        return; // Suppress these known test errors
+      }
+    }
+    originalConsoleError(...args);
+  };
+
+  // Suppress console.log for request logging during tests
+  console.log = (...args) => {
+    const message = args[0];
+    if (typeof message === 'string' && message.includes('GET http://localhost:3000')) {
+      return; // Suppress request logging during tests
+    }
+    originalConsoleLog(...args);
+  };
+});
+
+afterAll(() => {
+  // Restore original console methods
+  console.error = originalConsoleError;
+  console.log = originalConsoleLog;
+});
+
 // Clean up after each test
 afterEach(() => {
   jest.clearAllMocks();
