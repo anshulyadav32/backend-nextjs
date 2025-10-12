@@ -11,18 +11,29 @@ datasource db {
 }
 
 model User {
-  id          String   @id @default(cuid())
-  primaryEmail String
-  firstName   String
-  lastName    String
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id                String   @id @default(cuid())
+  primaryEmail      String
+  firstName         String
+  lastName          String
+  role              String   @default("user") // user, admin, superadmin
+  isEmailVerified   Boolean  @default(false)
+  is2FAEnabled      Boolean  @default(false)
+  twoFactorSecret   String?
+  provider          String?  // google, email, etc.
+  providerId        String?
+  lastLoginAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   // Relations
-  emails      Email[]
-  passwords   Password?
-  passkeys    Passkey[]
-  refreshTokens RefreshToken[]
+  emails            Email[]
+  passwords         Password?
+  passkeys          Passkey[]
+  refreshTokens     RefreshToken[]
+  auditLogs         AuditLog[]
+  webhookEvents     WebhookEvent[]
+  apiKeys           ApiKey[]
+  rateLimitEntries  RateLimitEntry[]
 
   @@map("users")
 }
@@ -97,4 +108,71 @@ model RefreshToken {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("refresh_tokens")
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  action     String   // login, logout, create, update, delete, etc.
+  resource   String?  // user, post, comment, etc.
+  resourceId String? // ID of the affected resource
+  details    Json?    // Additional details about the action
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model WebhookEvent {
+  id        String   @id @default(cuid())
+  userId    String?
+  event     String   // user.created, user.updated, etc.
+  payload   Json
+  status    String   @default("pending") // pending, sent, failed
+  attempts  Int      @default(0)
+  nextRetry DateTime?
+  createdAt DateTime @default(now())
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([nextRetry])
+  @@map("webhook_events")
+}
+
+model ApiKey {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  key         String   @unique
+  permissions Json?    // Array of permissions
+  isActive    Boolean  @default(true)
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([key])
+  @@map("api_keys")
+}
+
+model RateLimitEntry {
+  id         String   @id @default(cuid())
+  userId     String?
+  identifier String  // IP address, user ID, or API key
+  endpoint   String
+  count      Int     @default(1)
+  windowStart DateTime
+  createdAt  DateTime @default(now())
+  user       User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([identifier, endpoint, windowStart])
+  @@index([identifier])
+  @@index([windowStart])
+  @@map("rate_limit_entries")
 }
