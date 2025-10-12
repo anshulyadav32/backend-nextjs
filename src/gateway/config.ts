@@ -29,6 +29,22 @@ export interface GatewayConfig {
       timeout: number;
     };
   };
+  loadBalancer: {
+    enabled: boolean;
+    strategy: 'round-robin' | 'weighted' | 'least-connections';
+    healthCheckInterval: number;
+  };
+  circuitBreaker: {
+    enabled: boolean;
+    failureThreshold: number;
+    timeout: number;
+    successThreshold: number;
+  };
+  logging: {
+    enabled: boolean;
+    level: 'debug' | 'info' | 'warn' | 'error';
+    maxLogs: number;
+  };
 }
 
 export const gatewayConfig: GatewayConfig = {
@@ -66,5 +82,21 @@ export const gatewayConfig: GatewayConfig = {
       baseUrl: process.env.EMAIL_SERVICE_URL || 'http://localhost:3000/api/email',
       timeout: 15000
     }
+  },
+  loadBalancer: {
+    enabled: process.env.LOAD_BALANCER_ENABLED === 'true' || true,
+    strategy: (process.env.LOAD_BALANCER_STRATEGY as 'round-robin' | 'weighted' | 'least-connections') || 'round-robin',
+    healthCheckInterval: parseInt(process.env.HEALTH_CHECK_INTERVAL || '30000') // 30 seconds
+  },
+  circuitBreaker: {
+    enabled: process.env.CIRCUIT_BREAKER_ENABLED === 'true' || true,
+    failureThreshold: parseInt(process.env.CIRCUIT_BREAKER_FAILURE_THRESHOLD || '5'),
+    timeout: parseInt(process.env.CIRCUIT_BREAKER_TIMEOUT || '60000'), // 1 minute
+    successThreshold: parseInt(process.env.CIRCUIT_BREAKER_SUCCESS_THRESHOLD || '3')
+  },
+  logging: {
+    enabled: process.env.LOGGING_ENABLED === 'true' || true,
+    level: (process.env.LOG_LEVEL as 'debug' | 'info' | 'warn' | 'error') || 'info',
+    maxLogs: parseInt(process.env.MAX_LOGS || '1000')
   }
 };
