@@ -47,6 +47,9 @@ COPY --from=builder /app/prisma ./prisma
 COPY --from=builder /app/package.json ./package.json
 COPY --from=deps /app/node_modules ./node_modules
 
+# Generate Prisma client in production
+RUN npx prisma generate
+
 # Set correct permissions
 RUN chown -R nextjs:nodejs /app
 USER nextjs
